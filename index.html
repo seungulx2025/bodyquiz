@@ -85,7 +85,10 @@ input[type=text]{width:100%}
 <h2>시험 설정</h2>
 <div class="mut" style="margin-bottom:6px">범위</div>
 <div class="chips" id="sets"></div>
-<label class="row">문제당 시간<select id="secs"><option value="10" selected>10초</option><option value="15">15초</option><option value="20">20초</option><option value="30">30초</option><option value="0">제한 없음</option></select></label>
+<label class="row">문제 수<select id="num"><option value="24" selected>24문제 (실전)</option><option value="10">10문제</option><option value="50">50문제</option><option value="0">전체</option></select></label>
+<label class="row">문제당 시간<span style="display:flex;align-items:center;gap:6px"><input type="number" id="secs" min="0" max="300" step="1" value="10" inputmode="numeric" style="width:84px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">초</span></label>
+<div class="chips" id="secPre" style="justify-content:flex-end;margin-bottom:4px"><button class="chip" data-v="5">5초</button><button class="chip" data-v="10" aria-pressed="true">10초</button><button class="chip" data-v="15">15초</button><button class="chip" data-v="20">20초</button><button class="chip" data-v="30">30초</button><button class="chip" data-v="0">제한 없음</button></div>
+<label class="row" id="revRow" hidden>정답 보여주는 시간<span style="display:flex;align-items:center;gap:6px"><input type="number" id="rev" min="1" max="30" step="1" value="3" inputmode="numeric" style="width:84px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px;font-size:16px">초</span></label>
 <label class="row">문제 순서<select id="order"><option value="r" selected>무작위</option><option value="s">순서대로</option></select></label>
 <label class="row">채점 방식<select id="mode"><option value="end" selected>마지막에 한꺼번에 (실전)</option><option value="now">한 문제씩 바로</option></select></label>
 <p class="mut" id="cnt"></p>
@@ -260,13 +263,19 @@ $('#op').oninput=e=>{view.op=e.target.value/100;applyView()};$('#side').onchange
 const SETS=[...new Set(Q.map(q=>q.set))];const pick=new Set(SETS);
 function wrongs(){try{return JSON.parse(localStorage.getItem('ttq-wrong')||'{}')}catch(e){return{}}}
 function saveWrong(w){try{localStorage.setItem('ttq-wrong',JSON.stringify(w))}catch(e){}}
-function drawSets(){$('#sets').innerHTML=SETS.map(s=>`<button class="chip" data-s="${s}" aria-pressed="${pick.has(s)}">${s} ${Q.filter(q=>q.set===s).length}</button>`).join('');const n=Q.filter(q=>pick.has(q.set)).length;$('#cnt').textContent=`${n}문제 선택됨`}
+function drawSets(){$('#sets').innerHTML=SETS.map(s=>`<button class="chip" data-s="${s}" aria-pressed="${pick.has(s)}">${s} ${Q.filter(q=>q.set===s).length}</button>`).join('');const n=Q.filter(q=>pick.has(q.set)).length;const k=+($('#num')?.value||0);$('#cnt').textContent=k&&n>k?`선택한 범위 ${n}문제 중 ${k}문제를 무작위로 출제해요.`:`${n}문제 출제`}
+$('#num').onchange=drawSets;
+$('#secPre').onclick=e=>{const b=e.target.closest('button');if(!b)return;$('#secs').value=b.dataset.v;syncPre()};
+function syncPre(){const v=String(Math.round(+$('#secs').value||0));for(const b of $('#secPre').children)b.setAttribute('aria-pressed',b.dataset.v===v);try{localStorage.setItem('ttq-secs',v)}catch(e){}}
+$('#secs').oninput=syncPre;$('#mode').onchange=()=>{$('#revRow').hidden=$('#mode').value!=='now'};
+$('#rev').oninput=()=>{try{localStorage.setItem('ttq-rev',$('#rev').value)}catch(e){}};
+try{const v=localStorage.getItem('ttq-secs');if(v!==null){$('#secs').value=v;syncPre()}const r=localStorage.getItem('ttq-rev');if(r)$('#rev').value=r}catch(e){}
 $('#sets').onclick=e=>{const b=e.target.closest('button');if(!b)return;const s=b.dataset.s;pick.has(s)?pick.delete(s):pick.add(s);drawSets()};drawSets();
 let run=null,cur=null;
 function norm(s){return s.toLowerCase().normalize('NFC').replace(/[\s\-_.,·()\[\]'’/]/g,'').replace(/^(the)/,'')}
 function lev(a,b){if(Math.abs(a.length-b.length)>1)return 9;const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
 function grade(q,s){const n=norm(s);if(!n)return 0;for(const a of q.a){const m=norm(a);if(m===n)return 2;if(/[a-z]/.test(m)&&m.length>=7&&lev(m,n)<=1)return 1}return 0}
-function start(list){if(!G)return;if($('#order').value==='r')list=list.slice().sort(()=>Math.random()-.5);run={list,i:-1,ans:[],secs:+$('#secs').value,now:$('#mode').value==='now'};
+function start(list,lim){if(!G)return;const n=lim?+$('#num').value:0;if(n&&list.length>n){const idx=new Map(list.map((q,i)=>[q,i]));list=list.slice().sort(()=>Math.random()-.5).slice(0,n);if($('#order').value==='s')list.sort((a,b)=>idx.get(a)-idx.get(b))}if($('#order').value==='r')list=list.slice().sort(()=>Math.random()-.5);run={list,i:-1,ans:[],secs:Math.max(0,Math.min(300,Math.round(+$('#secs').value||0))),rev:Math.max(1,Math.min(30,+$('#rev').value||3)),now:$('#mode').value==='now'};
  $('#setup').hidden=true;$('#res').hidden=true;$('#play').hidden=false;$('#explore').hidden=true;nextQ()}
 function aimQ(q,inst){const n=[q.nx,q.ny,q.nz];const th=Math.atan2(n[0],n[2]);const ph=Math.max(-1.2,Math.min(1.2,Math.asin(Math.max(-1,Math.min(1,n[1])))));setCam({t:q.t||[q.x,q.y,q.z],th:q.th??th,ph:q.ph??ph,d:q.d||0.3},inst)}
 function sceneFor(q){const s=q.show;let ids;
@@ -279,7 +288,7 @@ function nextQ(){run.i++;if(run.i>=run.list.length)return finish();const q=run.l
  if(!matchMedia('(pointer:coarse)').matches)$('#ans').focus()}
 function submit(timeout){if(!cur||!cur.q)return;if(cur.locked){nextQ();return}const q=cur.q;const v=$('#ans').value.trim();const g=grade(q,v);run.ans[run.i]={q,v,g};cur.end=0;$('#timer').style.width='0';
  if(run.now){cur.locked=true;const fb=$('#fb');fb.textContent=(g===2?'정답. ':g===1?'철자만 확인하세요. ':(timeout?'시간 초과. ':'오답. '))+'정답: '+q.a.slice(0,3).join(' / ');fb.style.color=g?'var(--ok)':'var(--bad)';$('#next').textContent='다음 문제';
-  if(timeout)setTimeout(()=>{if(cur&&cur.locked&&cur.q===q)nextQ()},2200)}else nextQ()}
+  if(timeout||run.secs)setTimeout(()=>{if(cur&&cur.locked&&cur.q===q)nextQ()},run.rev*1000)}else nextQ()}
 $('#f').onsubmit=e=>{e.preventDefault();submit(false)};$('#next').onclick=()=>submit(false);
 $('#quit').onclick=()=>{if(run){run.list=run.list.slice(0,run.i);finish()}};
 function finish(){setPins([]);const w=wrongs();let ok=0;run.ans.forEach(r=>{if(!r)return;if(r.g)ok++,delete w[r.q.id];else w[r.q.id]=(w[r.q.id]||0)+1});saveWrong(w);cur=null;$('#timer').style.width='0';$('#qtag').style.display='none';
@@ -287,7 +296,7 @@ function finish(){setPins([]);const w=wrongs();let ok=0;run.ans.forEach(r=>{if(!
  const L=$('#list');L.textContent='';run.ans.forEach((r,i)=>{if(!r)return;const li=document.createElement('li');li.className=r.g?'o':'x';const y=document.createElement('span');y.className='y';y.textContent=(r.g?'O ':'X ')+(r.v||'(빈칸)');
   const a=document.createElement('div');a.className='mut';a.textContent='정답: '+r.q.a.slice(0,3).join(' / ');const b=document.createElement('button');b.textContent='보기';b.onclick=()=>{sceneFor(r.q);aimQ(r.q,false);setPins([{...r.q,label:i+1,cur:false}])};
   li.append(y,b,a);L.append(li)});run.last=run.ans.filter(r=>r&&!r.g).map(r=>r.q)}
-$('#start').onclick=()=>start(Q.filter(q=>pick.has(q.set)));
+$('#start').onclick=()=>start(Q.filter(q=>pick.has(q.set)),true);
 $('#wrongOnly').onclick=()=>{const w=wrongs();const l=Q.filter(q=>w[q.id]&&pick.has(q.set));if(!l.length){$('#cnt').textContent='저장된 오답이 없어요.';return}start(l)};
 $('#retryW').onclick=()=>{if(run&&run.last&&run.last.length)start(run.last)};
 $('#again').onclick=()=>{$('#res').hidden=true;$('#setup').hidden=false;view.only=null;view.ghost=null;setPins([]);applyView();fitTo(null)};
